@@ -13,8 +13,26 @@ export default async function handler(request: IncomingMessage, response: Server
     return;
   }
 
+  const MAX_BODY_BYTES = 9 * 1024 * 1024; // 8 MB image plus multipart overhead
+  const declaredLength = Number(request.headers["content-length"] || 0);
+  if (declaredLength > MAX_BODY_BYTES) {
+    request.resume();
+    sendJson(response, 413, { error: "Request body too large" });
+    return;
+  }
+
   const chunks: Uint8Array[] = [];
-  for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  let receivedBytes = 0;
+  for await (const chunk of request) {
+    const data = Buffer.from(chunk);
+    receivedBytes += data.length;
+    if (receivedBytes > MAX_BODY_BYTES) {
+      request.resume();
+      sendJson(response, 413, { error: "Request body too large" });
+      return;
+    }
+    chunks.push(data);
+  }
   const body = Buffer.concat(chunks);
   const contentType = request.headers["content-type"] || "";
   const boundary = contentType.match(/boundary=(.+)$/)?.[1];
